@@ -132,6 +132,12 @@ for need in "$loader" "$root/bin/wineserver" "$root/share/wine/wine.inf" \
     [ -f "$need" ] || die "the build has no ${need#"$root"/}"
 done
 
+# Wine's windows have a clear background, and macOS draws no titlebar over one in a program
+# built with the macOS 26 SDK or later. The loader is the program, so only it needs this.
+vtool -set-build-version macos "$MIN_VER" 15.5 -replace -output "$loader.new" "$loader" 2>/dev/null &&
+    mv "$loader.new" "$loader" || die "could not set the loader's SDK version"
+[ "$(otool -l "$loader" | awk '$1 == "sdk" { print $2 }')" = 15.5 ] || die "the loader has the wrong SDK version"
+
 # NotProton injects the overlay through DYLD_INSERT_LIBRARIES, which takes an entitlement.
 for binary in "$loader" "$root/bin/wineserver"; do
     codesign -f -s - --options runtime --entitlements "$here/entitlements.plist" "$binary" 2>/dev/null ||

@@ -1,0 +1,78 @@
+--- a/dlls/winegstreamer/video_decoder.c
++++ b/dlls/winegstreamer/video_decoder.c
+@@ -32,6 +32,7 @@
+ #include "initguid.h"
+ 
+ #include "codecapi.h"
++#include "d3d11.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(mfplat);
+ WINE_DECLARE_DEBUG_CHANNEL(winediag);
+@@ -606,14 +607,9 @@
+         return MF_E_NO_MORE_TYPES;
+ 
+     /* CW HACK 26265 */
+-    if (is_macos() && IsEqualGUID(decoder->output_types[index], &MFVideoFormat_NV12))
+-    {
+-        WARN("Skipping NV12 output format\n");
+-        index++;
+-
+-        if (index >= decoder->output_type_count)
+-            return MF_E_NO_MORE_TYPES;
+-    }
++    /* NotProton: offer NV12 last instead of leaving it out. Unreal plays video in nothing else. */
++    if (is_macos() && IsEqualGUID(decoder->output_types[0], &MFVideoFormat_NV12))
++        index = (index + 1) % decoder->output_type_count;
+ 
+     return create_output_media_type(decoder, decoder->output_types[index], NULL, type);
+ }
+@@ -851,6 +847,34 @@
+ {
+     FIXME("iface %p, id %#lx, event %p stub!\n", iface, id, event);
+     return E_NOTIMPL;
++}
++
++/* NotProton: DXMT has no NV12 textures, so decoding into them has to be refused up front. The
++ * application then gets its frames in memory, as it does from a decoder without D3D support. */
++static BOOL device_manager_has_nv12(IUnknown *unknown)
++{
++    D3D11_TEXTURE2D_DESC desc = {.Width = 16, .Height = 16, .MipLevels = 1, .ArraySize = 1,
++            .Format = DXGI_FORMAT_NV12, .SampleDesc = {.Count = 1}, .Usage = D3D11_USAGE_DEFAULT};
++    IMFDXGIDeviceManager *manager;
++    ID3D11Texture2D *texture;
++    ID3D11Device *device;
++    BOOL ret = TRUE;
++    HANDLE handle;
++
++    if (FAILED(IUnknown_QueryInterface(unknown, &IID_IMFDXGIDeviceManager, (void **)&manager)))
++        return TRUE;
++    if (SUCCEEDED(IMFDXGIDeviceManager_OpenDeviceHandle(manager, &handle)))
++    {
++        if (SUCCEEDED(IMFDXGIDeviceManager_GetVideoService(manager, handle, &IID_ID3D11Device, (void **)&device)))
++        {
++            if ((ret = SUCCEEDED(ID3D11Device_CreateTexture2D(device, &desc, NULL, &texture))))
++                ID3D11Texture2D_Release(texture);
++            ID3D11Device_Release(device);
++        }
++        IMFDXGIDeviceManager_CloseDeviceHandle(manager, handle);
++    }
++    IMFDXGIDeviceManager_Release(manager);
++    return ret;
+ }
+ 
+ static HRESULT WINAPI transform_ProcessMessage(IMFTransform *iface, MFT_MESSAGE_TYPE message, ULONG_PTR param)
+@@ -863,6 +887,14 @@
+     switch (message)
+     {
+     case MFT_MESSAGE_SET_D3D_MANAGER:
++        if (param && !device_manager_has_nv12((IUnknown *)param))
++        {
++            WARN("The device has no NV12 textures, decoding to memory.\n");
++            IMFVideoSampleAllocatorEx_SetDirectXManager(decoder->allocator, NULL);
++            uninit_allocator(decoder);
++            decoder->output_info.dwFlags &= ~MFT_OUTPUT_STREAM_PROVIDES_SAMPLES;
++            return MF_E_UNSUPPORTED_D3D_TYPE;
++        }
+         if (FAILED(hr = IMFVideoSampleAllocatorEx_SetDirectXManager(decoder->allocator, (IUnknown *)param)))
+             return hr;
+ 

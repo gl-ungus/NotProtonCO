@@ -12,12 +12,14 @@ enum RunnerInstaller {
         replacingExisting: Bool = false,
         runners: URL = SupportPaths.runners
     ) throws -> RunnerBuild {
-        guard case .supported(let build) = install.support else {
+        guard case .supported(var build) = install.support else {
             throw StepFailure(
                 step: step,
                 detail: String(localized: "\(install.name) is not a supported build. Supported: \(SupportedRunners.versionList).")
             )
         }
+        // WineCX may have been rebuilt since the app last looked, so its hashes are read again.
+        if build.isOpenSource, let current = WineCX.build(inRoot: install.crossOverRoot) { build = current }
 
         // Rebuilding WineCX keeps its id, so an older copy has to make way for the new one.
         let outdated = build.isOpenSource

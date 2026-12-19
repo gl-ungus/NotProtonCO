@@ -3,7 +3,7 @@
 This is an unofficial fork of [NotProton](https://github.com/NotProtonNot/NotProton) that can also run on Wine built from the source CodeWeavers publishes for CrossOver, so it works without a copy of CrossOver. See [Building CrossOver's Wine from source](#building-crossovers-wine-from-source).
 
 > [!WARNING]
-> **AI disclaimer:** the changes this fork makes to NotProton, including the code, the patches to Wine, the tests and this notice, were written by an AI (Claude, by Anthropic) at the request of the fork's owner. They have been tested with small test programs, not with real games launched from Steam, and may contain mistakes. Use them at your own risk.
+> **AI disclaimer:** the changes this fork makes to NotProton, including the code, the patches to Wine, the tests and this notice, were written by an AI (Claude, by Anthropic) at the request of the fork's owner. They have been tested with small test programs and a couple of real games launched from Steam, all on one Mac, and may contain mistakes. Use them at your own risk.
 >
 > Please do not report problems with this fork to NotProton or CodeWeavers. Neither is involved with it.
 
@@ -71,6 +71,6 @@ CrossOver has parts that are not open source, so this build does less than Cross
 - There is no ARM64 version. It runs under Rosetta.
 - CrossOver's database of per-game fixes is not included.
 
-The build scripts and the patches made to CodeWeavers' source are in ```winecx```. ```steam-bridge``` loads lsteamclient, which is what ntdll-patch does to a copy of CrossOver. ```backend-path``` lets NotProton choose the graphics backend. ```moltenvk-wow64``` fixes Vulkan in 32-bit games.
+The build scripts and the patches made to CodeWeavers' source are in ```winecx```. ```steam-bridge``` loads lsteamclient, which is what ntdll-patch does to a copy of CrossOver. ```backend-path``` lets NotProton choose the graphics backend. ```moltenvk-wow64``` fixes Vulkan in 32-bit games. ```nv12-video``` lets games that only play video as NV12, such as Unreal ones, find it, and decodes to memory when the graphics backend has no NV12 textures, as DXMT doesn't.
 
 Documentation for the plugin system is over at the Wiki. Example plugins are in ```examples```.

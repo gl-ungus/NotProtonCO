@@ -130,6 +130,21 @@ struct WineCXTests {
         #expect(!fm.fileExists(atPath: kept.path(percentEncoded: false)))
     }
 
+    @Test("A rebuild since the app last looked is still copied")
+    func rebuildAfterInspectionIsCopied() throws {
+        let folder = try scratch()
+        defer { try? fm.removeItem(at: folder) }
+        let runners = folder.appending(path: "runners")
+        let app = try makeApp(in: folder)
+        let seen = CrossOverSource.inspect(bundle: app)
+        _ = try RunnerInstaller.clone(from: seen, runners: runners)
+
+        try makeApp(in: folder, mark: "two")
+        let copied = try RunnerInstaller.clone(from: seen, replacingExisting: true, runners: runners)
+        #expect(copied == WineCX.build(inRoot: seen.crossOverRoot))
+        #expect(RunnerStore.installedBuilds(in: runners) == [copied])
+    }
+
     @Test("A copy whose loader changed reads as damaged")
     func changedCopyIsDamaged() throws {
         let folder = try scratch()
