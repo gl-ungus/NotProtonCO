@@ -147,6 +147,11 @@ int main(void) {
     system(dll);
     publish();
     check(g_pub[0].d3dmetal, "a FEX runner that ships an arm64 D3DMetal has it");
+    snprintf(dll, sizeof dll, "mkdir -p '%s/runners/crossover-25.0/CrossOver/share/winecx'"
+             " && : > '%s/runners/crossover-25.0/CrossOver/share/winecx/build.json'", g_dir, g_dir);
+    system(dll);
+    publish();
+    check(g_pub[1].d3dmetal && !g_pub[2].d3dmetal, "a Wine built from source does not have D3DMetal");
     check(!g_pub[0].crossarch && !g_pub[1].crossarch, "no runner has CrossArch until it ships it");
     snprintf(dll, sizeof dll, "mkdir -p '%s/runners/crossover-26.1/CrossOver/lib/apple_crossarchitecture/wine/aarch64-windows'"
              " && : > '%s/runners/crossover-26.1/CrossOver/lib/apple_crossarchitecture/wine/aarch64-windows/"

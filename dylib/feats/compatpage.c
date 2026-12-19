@@ -12,19 +12,21 @@
 static int runner_has(const np_compat_tool_info_t *tool, const char *file) {
     const char *home = getenv("HOME");
     char rel[256], path[1024];
-    if (!home || snprintf(rel, sizeof rel, "runners/crossover-%s/CrossOver/lib/%s", tool->build, file)
+    if (!home || snprintf(rel, sizeof rel, "runners/crossover-%s/CrossOver/%s", tool->build, file)
                      >= (int)sizeof rel)
         return 0;
     np_support_path(path, sizeof path, home, rel);
     return access(path, R_OK) == 0;
 }
 
+// Every CrossOver for Rosetta has D3DMetal, a Wine built from its source never does.
 static int has_d3dmetal(const np_compat_tool_info_t *tool) {
-    return !tool->fex || runner_has(tool, "apple_gptk/wine/aarch64-windows/d3d11.dll");
+    if (!tool->fex) return !runner_has(tool, "share/winecx/build.json");
+    return runner_has(tool, "lib/apple_gptk/wine/aarch64-windows/d3d11.dll");
 }
 
 static int has_crossarch(const np_compat_tool_info_t *tool) {
-    return tool->fex && runner_has(tool, "apple_crossarchitecture/wine/aarch64-windows/libcrossarchitecture.dll");
+    return tool->fex && runner_has(tool, "lib/apple_crossarchitecture/wine/aarch64-windows/libcrossarchitecture.dll");
 }
 
 static void publish_defaults(void) {

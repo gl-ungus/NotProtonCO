@@ -1359,6 +1359,7 @@ np_env_reserved() {
   case "$1" in
     (DYLD_* | PATH | HOME | CX_ROOT | CX_HOME | CX_APPLEGPTK_LIBD3DSHARED_PATH | STEAM_COMPAT_* | \
      STEAM_DYLD_INSERT_LIBRARIES | WINEPREFIX | WINELOADER | WINESERVER | WINEDLLPATH | \
+     WINEDLLPATH_PREPEND | CX_ACTIVE_GRAPHICS_BACKEND | \
      WINEDLLOVERRIDES | WINEMSYNC | NOTPROTON_* | UID | EUID | PPID | SHELLOPTS | BASHOPTS)
       return 0 ;;
   esac
@@ -1550,7 +1551,10 @@ NP_FEAT_TOOLS
   return 1
 }
 
+# A Wine built from CodeWeavers' source, which comes without D3DMetal.
+np_winecx() { [ -f "${wine_unix%/lib/wine/*}/share/winecx/build.json" ]; }
 np_d3dmetal_ok() {
+  ! np_winecx || return 1
   [ "${wine_unix##*/}" != aarch64-unix ] ||
     [ -f "${wine_unix%/lib/wine/*}/lib/apple_gptk/wine/aarch64-windows/d3d11.dll" ]
 }
@@ -1765,25 +1769,31 @@ fi
 [ "${CX_X86_EMULATOR-}" != auto ] || unset -v CX_X86_EMULATOR
 unset -v NOTPROTON_PLUGIN_LIBS NOTPROTON_PLUGIN_PATCHES NOTPROTON_PLUGIN_DLLS
 
-np_dropped=""
-if [ "${wine_unix##*/}" = aarch64-unix ]; then
-  np_drop_re='ROSETTA_ADVERTISE_AVX'
+np_drop_settings() {
+  np_drop_re=$1
   if ! np_d3dmetal_ok; then
-    np_drop_re='D3DM_[A-Z0-9_]*|ROSETTA_ADVERTISE_AVX'
+    np_drop_re="D3DM_[A-Z0-9_]*${1:+|$1}"
     if [ "${CX_GRAPHICS_BACKEND:-}" = d3dmetal ]; then
       unset -v CX_GRAPHICS_BACKEND
       np_dropped="CX_GRAPHICS_BACKEND=d3dmetal"
     fi
   fi
+  [ -n "$np_drop_re" ] || return 0
   for name in $(env | LC_ALL=C sed -nE "s/^($np_drop_re)=.*/\\1/p" | LC_ALL=C sort); do
     unset -v "$name"
     np_dropped="$np_dropped${np_dropped:+ }$name"
   done
+}
+
+np_dropped=""
+if [ "${wine_unix##*/}" = aarch64-unix ]; then
+  np_drop_settings ROSETTA_ADVERTISE_AVX
   fex_from=environment
   [ -n "${FEX_X87REDUCEDPRECISION+x}" ] || fex_from=default
   if np_from_defaults FEX_X87REDUCEDPRECISION; then fex_from=${np_defaults_file##*/}; fi
   export FEX_X87REDUCEDPRECISION="${FEX_X87REDUCEDPRECISION-1}"
 else
+  np_drop_settings ""
   avx_from=environment
   [ -n "$ROSETTA_ADVERTISE_AVX" ] || avx_from=default
   if np_from_defaults ROSETTA_ADVERTISE_AVX; then avx_from=${np_defaults_file##*/}; fi
@@ -1852,6 +1862,23 @@ without_lock_fds() {
   "$@" 8>&- 9>&-
 }
 
+# CrossOver picks the graphics backend in a part that isn't open source. A WineCX build only
+# takes a folder to look in before Wine's own, so the choice is made here.
+np_winecx_backend() {
+  unset -v WINEDLLPATH_PREPEND CX_ACTIVE_GRAPHICS_BACKEND
+  np_winecx || return 0
+  case "${CX_GRAPHICS_BACKEND:-dxmt}" in
+    wined3d) CX_ACTIVE_GRAPHICS_BACKEND=wined3d ;;
+    dxvk) CX_ACTIVE_GRAPHICS_BACKEND=dxvk ;;
+    *) CX_ACTIVE_GRAPHICS_BACKEND=dxmt ;;
+  esac
+  if [ "$CX_ACTIVE_GRAPHICS_BACKEND" != wined3d ]; then
+    export WINEDLLPATH_PREPEND="$CX_ROOT/lib/$CX_ACTIVE_GRAPHICS_BACKEND"
+  fi
+  export CX_ACTIVE_GRAPHICS_BACKEND
+}
+np_winecx_backend
+
 user_dllpath="${WINEDLLPATH:-}"
 # If two WINEDLLPATH directories have the same DLL, Wine uses the one listed first.
 export WINEDLLPATH="$CX_ROOT/lib/wine/x86_64-windows:$wine_unix${WINEDLLPATH:+:$WINEDLLPATH}"
@@ -1868,7 +1895,7 @@ export PATH="$CX_ROOT/bin:$PATH"
   echo "-- steam env passed through --"
   env | grep -iE '^(Steam|SDL_)' | sort
   [ -z "$np_defaulted" ] || echo "from ${np_defaults_file##*/}: $np_defaulted"
-  [ -z "$np_dropped" ] || echo "ignored on arm64 Wine: $np_dropped"
+  [ -z "$np_dropped" ] || echo "ignored, not supported by this Wine: $np_dropped"
 } >> "$log" 2>&1 || true
 
 stage_step="startup"
@@ -4489,7 +4516,7 @@ NP_FEAT_ENVS
     eval "value=\$NOTPROTON_ENV_$name"
     set -- --env "$name=$value" "$@"
   done
-  for name in $(env | LC_ALL=C sed -nE 's/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|Steam[A-Za-z0-9]*|(CX_GRAPHICS|CX_X86_EMULATOR|D3DM_|DXMT_|DXVK_|FEX_|MTL_|ROSETTA_)[A-Z0-9_]*)=.*/\1/p'); do
+  for name in $(env | LC_ALL=C sed -nE 's/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|CX_ACTIVE_GRAPHICS_BACKEND|WINEDLLPATH_PREPEND|Steam[A-Za-z0-9]*|(CX_GRAPHICS|CX_X86_EMULATOR|D3DM_|DXMT_|DXVK_|FEX_|MTL_|ROSETTA_)[A-Z0-9_]*)=.*/\1/p'); do
     eval "value=\$$name"
     # shellcheck disable=SC2154 # eval assigns value on the line above
     set -- --env "$name=$value" "$@"

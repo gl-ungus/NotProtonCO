@@ -1,3 +1,14 @@
+# NotProtonCO
+
+This is an unofficial fork of [NotProton](https://github.com/NotProtonNot/NotProton) that can also run on Wine built from the source CodeWeavers publishes for CrossOver, so it works without a copy of CrossOver. See [Building CrossOver's Wine from source](#building-crossovers-wine-from-source).
+
+> [!WARNING]
+> **AI disclaimer:** the changes this fork makes to NotProton, including the code, the patches to Wine, the tests and this notice, were written by an AI (Claude, by Anthropic) at the request of the fork's owner. They have been tested with small test programs, not with real games launched from Steam, and may contain mistakes. Use them at your own risk.
+>
+> Please do not report problems with this fork to NotProton or CodeWeavers. Neither is involved with it.
+
+The rest of this README is NotProton's own, apart from the parts about building Wine from source. The Homebrew cask and the releases it mentions are the original NotProton, which does not have these changes.
+
 # NotProton
 
 NotProton enables the Steam Play experience from Linux Steam in the macOS Steam client.
@@ -8,6 +19,8 @@ present and inert) as well as by porting some components of Valve's Proton to ma
 This tool is intended to be used with the stable Steam Client as well as the beta Steam Client (version 1795048523) paired with **CrossOver 26.3 or CrossOver [Preview](https://www.codeweavers.com/preview)**.
 
 Supporting specifically CrossOver is a design goal of this project. Better support for modifying CrossOver (using custom builds of DXMT/patched D3DMetal/MacGameVideoFix) will come in a future update, but support for alternatives to CrossOver itself is not planned.
+
+You can also use NotProton without a copy of CrossOver, with Wine built from [the source CodeWeavers publishes](https://www.codeweavers.com/crossover/source) for CrossOver 26.3. See [Building CrossOver's Wine from source](#building-crossovers-wine-from-source).
 
 Both the FEX and the Rosetta versions are supported. I recommend installing the FEX version of CrossOver Preview, as it includes both the FEX version as well as the Rosetta one. 
 
@@ -42,5 +55,22 @@ As far as the source structure goes, the macOS app itself is located in the ```a
 steam-helper from Proton 9.0. ntdll-patch patches the copy of CrossOver that the app
 makes/places in the ```~/Library/Application Support/notproton/runners/``` folder so that
 lsteamclient is loaded.
+
+### Building CrossOver's Wine from source
+
+```
+brew install mingw-w64 bison flex
+make winecx-install
+```
+
+This builds ```~/Applications/WineCX.app```. Open NotProton and set it up like a copy of CrossOver. It shows up in Steam as "CrossOver 26.3 - Open Source" and needs no CrossOver license. After building it again, choose Reinstall in NotProton.
+
+CrossOver has parts that are not open source, so this build does less than CrossOver does:
+
+- There is no D3DMetal, which belongs to Apple. Direct3D 10 and 11 use DXMT by default, or DXVK or WineD3D if you pick them. Direct3D 12 only has Wine's own vkd3d, so expect most DirectX 12 games not to work.
+- There is no ARM64 version. It runs under Rosetta.
+- CrossOver's database of per-game fixes is not included.
+
+The build scripts and the patches made to CodeWeavers' source are in ```winecx```. ```steam-bridge``` loads lsteamclient, which is what ntdll-patch does to a copy of CrossOver. ```backend-path``` lets NotProton choose the graphics backend. ```moltenvk-wow64``` fixes Vulkan in 32-bit games.
 
 Documentation for the plugin system is over at the Wiki. Example plugins are in ```examples```.

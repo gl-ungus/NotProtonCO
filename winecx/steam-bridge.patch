@@ -1,0 +1,143 @@
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -2271,8 +2271,129 @@
+ #endif
+ #ifdef __x86_64__
+ static void apply_fuzzy_binary_patches( WINE_MODREF* wm );
++#endif
++
++#if defined(__i386__) || defined(__x86_64__)
++/* NotProton: calls into Valve's steamclient have to land in lsteamclient, which talks to the
++ * macOS Steam client. This is what ntdll-patch's detours do to a stock CrossOver ntdll. */
++
++static HMODULE np_get_lsteamclient( const WCHAR *load_path )
++{
++    UNICODE_STRING name;
++    HMODULE module;
++
++    RtlInitUnicodeString( &name, L"lsteamclient.dll" );
++    if (!LdrGetDllHandle( load_path, 0, &name, &module )) return module;
++    if (!LdrLoadDll( load_path, 0, &name, &module )) return module;
++    return NULL;
++}
++
++static void np_write_jump( BYTE *src, const void *target )
++{
++#ifdef __x86_64__
++    static const BYTE code[] = { 0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0 }; /* movabs $target,%rax; jmp *%rax */
++    memcpy( src, code, sizeof(code) );
++    memcpy( src + 2, &target, sizeof(target) );
++#else
++    static const BYTE code[] = { 0xb8, 0, 0, 0, 0, 0xff, 0xe0 }; /* movl $target,%eax; jmp *%eax */
++    memcpy( src, code, sizeof(code) );
++    memcpy( src + 1, &target, sizeof(target) );
++#endif
++}
++
++/* Points every export the module shares with lsteamclient at lsteamclient's, and makes its
++ * entry point report success without running. */
++static BOOL np_redirect_exports( HMODULE module, HMODULE lsteamclient )
++{
++#ifdef __x86_64__
++    static const BYTE entry_stub[] = { 0xb8, 1, 0, 0, 0, 0xc3 };          /* movl $1,%eax; ret */
++#else
++    static const BYTE entry_stub[] = { 0xb8, 1, 0, 0, 0, 0xc2, 0x0c, 0 }; /* movl $1,%eax; ret $12 */
+ #endif
++    const IMAGE_NT_HEADERS *nt = RtlImageNtHeader( module );
++    const IMAGE_EXPORT_DIRECTORY *exports;
++    SIZE_T size = nt->OptionalHeader.SizeOfImage;
++    void *addr = module, *target;
++    const DWORD *names, *functions;
++    const WORD *ordinals;
++    DWORD i, exp_size;
++    ULONG old_prot;
+ 
++    if (!(exports = RtlImageDirectoryEntryToData( module, TRUE, IMAGE_DIRECTORY_ENTRY_EXPORT, &exp_size )))
++        return FALSE;
++    if (NtProtectVirtualMemory( NtCurrentProcess(), &addr, &size, PAGE_EXECUTE_READWRITE, &old_prot ))
++        return FALSE;
++
++    names = get_rva( module, exports->AddressOfNames );
++    functions = get_rva( module, exports->AddressOfFunctions );
++    ordinals = get_rva( module, exports->AddressOfNameOrdinals );
++    for (i = 0; i < exports->NumberOfNames; i++)
++    {
++        if ((target = RtlFindExportedRoutineByName( lsteamclient, get_rva( module, names[i] ))))
++            np_write_jump( get_rva( module, functions[ordinals[i]] ), target );
++    }
++    if (nt->OptionalHeader.AddressOfEntryPoint)
++        memcpy( get_rva( module, nt->OptionalHeader.AddressOfEntryPoint ), entry_stub, sizeof(entry_stub) );
++    return TRUE;
++}
++
++#ifdef __i386__
++/* The loader updates ImageBase when it relocates a module, and games that check steamclient.dll
++ * against the file on disk expect the original. */
++static void np_restore_image_base( HMODULE module, const UNICODE_STRING *nt_name )
++{
++    IMAGE_NT_HEADERS *nt = RtlImageNtHeader( module );
++    OBJECT_ATTRIBUTES attr;
++    IO_STATUS_BLOCK io;
++    LARGE_INTEGER offset;
++    void *addr = module;
++    SIZE_T size = page_size;
++    ULONG old_prot;
++    DWORD base;
++    HANDLE file;
++
++    InitializeObjectAttributes( &attr, (UNICODE_STRING *)nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
++    if (NtOpenFile( &file, GENERIC_READ | SYNCHRONIZE, &attr, &io, FILE_SHARE_READ | FILE_SHARE_DELETE,
++                    FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE ))
++        return;
++    offset.QuadPart = (char *)&nt->OptionalHeader.ImageBase - (char *)module;
++    if (!NtReadFile( file, 0, NULL, NULL, &io, &base, sizeof(base), &offset, NULL ) &&
++        io.Information == sizeof(base) &&
++        !NtProtectVirtualMemory( NtCurrentProcess(), &addr, &size, PAGE_READWRITE, &old_prot ))
++    {
++        nt->OptionalHeader.ImageBase = base;
++        NtProtectVirtualMemory( NtCurrentProcess(), &addr, &size, old_prot, &old_prot );
++    }
++    NtClose( file );
++}
++#endif
++
++/* Returns TRUE if the module's imports have to be left alone. */
++static BOOL np_hook_steamclient( WINE_MODREF *wm, const WCHAR *load_path, const UNICODE_STRING *nt_name )
++{
++    const WCHAR *name = wm->ldr.BaseDllName.Buffer;
++    HMODULE lsteamclient;
++
++#ifdef __x86_64__
++    if (wcsicmp( name, L"steamclient64.dll" )) return FALSE;
++    if (!(lsteamclient = np_get_lsteamclient( load_path ))) return FALSE;
++    if (np_redirect_exports( wm->ldr.DllBase, lsteamclient ))
++        TRACE( "redirected %s to lsteamclient %p\n", debugstr_w(name), lsteamclient );
++    return FALSE;
++#else
++    BOOL is_steamclient = !wcsicmp( name, L"steamclient.dll" );
++
++    if (!is_steamclient && wcsicmp( name, L"gameoverlayrenderer.dll" )) return FALSE;
++    if (!(lsteamclient = np_get_lsteamclient( load_path ))) return FALSE;
++    if (!np_redirect_exports( wm->ldr.DllBase, lsteamclient )) return FALSE;
++    TRACE( "redirected %s to lsteamclient %p\n", debugstr_w(name), lsteamclient );
++    if (is_steamclient) np_restore_image_base( wm->ldr.DllBase, nt_name );
++    return is_steamclient;
++#endif
++}
++#endif
++
++
+ /*************************************************************************
+  *		build_module
+  *
+@@ -2309,6 +2430,10 @@
+     wm->system = system;
+ 
+     update_load_config( *module );
++
++#if defined(__i386__) || defined(__x86_64__)
++    if (np_hook_steamclient( wm, load_path, nt_name )) flags |= DONT_RESOLVE_DLL_REFERENCES;
++#endif
+ 
+     /* fixup imports */
+ 

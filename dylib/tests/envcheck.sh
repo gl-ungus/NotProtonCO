@@ -96,7 +96,7 @@ is "settings after a non-UTF-8 value are forwarded" "--env DXVK_HUD=1 " "$after_
 echo "== Rosetta-only settings on arm64 Wine =="
 drop=$(sed -n '/^np_dropped=""$/,/^fi$/p' "$SRC")
 [ -n "$drop" ] || { echo "FAIL: the arm64 settings block was not found"; exit 1; }
-defaults=$(sed -n '/^np_d3dmetal_ok() {$/,/^}$/p; /^np_from_defaults() {$/,/^np_dropped=""$/p' "$SRC")
+defaults=$(sed -n '/^np_winecx() {/p; /^np_d3dmetal_ok() {$/,/^}$/p; /^np_from_defaults() {$/,/^np_dropped=""$/p' "$SRC")
 [ -n "$defaults" ] || { echo "FAIL: the defaults block was not found"; exit 1; }
 verb=run
 eval "$defaults"
@@ -136,6 +136,39 @@ eval "$drop"
 is "arm64 Wine with an arm64 D3DMetal keeps it" "CX_GRAPHICS_BACKEND D3DM_ENABLE_METALFX DXMT_CONFIG " "$(seen)"
 is "and still drops the Rosetta setting" "ROSETTA_ADVERTISE_AVX" "$np_dropped"
 unset -v CX_GRAPHICS_BACKEND D3DM_ENABLE_METALFX DXMT_CONFIG
+
+echo "== Wine built from CodeWeavers' source =="
+winecx_fn=$(sed -n '/^np_winecx_backend() {$/,/^}$/p' "$SRC")
+[ -n "$winecx_fn" ] || { echo "FAIL: np_winecx_backend was not found"; exit 1; }
+eval "$winecx_fn"
+CX_ROOT="$work/winecx runner"
+mkdir -p "$CX_ROOT/share/winecx"
+: > "$CX_ROOT/share/winecx/build.json"
+wine_unix="$CX_ROOT/lib/wine/x86_64-unix"
+set_all
+eval "$drop"
+is "D3DMetal settings leave the environment" "DXMT_CONFIG ROSETTA_ADVERTISE_AVX " "$(seen)"
+is "and are named in the run log" "CX_GRAPHICS_BACKEND=d3dmetal D3DM_ENABLE_METALFX" "$np_dropped"
+backend() {
+  (unset -v CX_GRAPHICS_BACKEND
+   [ -z "$1" ] || export CX_GRAPHICS_BACKEND="$1"
+   export WINEDLLPATH_PREPEND=/user CX_ACTIVE_GRAPHICS_BACKEND=user
+   np_winecx_backend
+   sh -c 'echo "${CX_ACTIVE_GRAPHICS_BACKEND-unset} ${WINEDLLPATH_PREPEND-unset}"')
+}
+is "Automatic is DXMT" "dxmt $CX_ROOT/lib/dxmt" "$(backend "")"
+is "DXMT" "dxmt $CX_ROOT/lib/dxmt" "$(backend dxmt)"
+is "DXVK" "dxvk $CX_ROOT/lib/dxvk" "$(backend dxvk)"
+is "WineD3D is Wine's own" "wined3d unset" "$(backend wined3d)"
+(export WINEDLLPATH_PREPEND="$CX_ROOT/lib/dxmt" CX_ACTIVE_GRAPHICS_BACKEND=dxmt
+ set --
+ eval "$forward"
+ for arg in "$@"; do case "$arg" in WINEDLLPATH_PREPEND=* | CX_ACTIVE_*) printf '%s\n' "$arg" ;; esac; done) > "$work/fwd"
+is "the game launcher receives both" "CX_ACTIVE_GRAPHICS_BACKEND=dxmt WINEDLLPATH_PREPEND=$CX_ROOT/lib/dxmt" \
+  "$(LC_ALL=C sort "$work/fwd" | paste -sd ' ' -)"
+rm -rf "$CX_ROOT/share"
+is "CrossOver's own Wine is left to choose" "unset unset" "$(backend dxmt)"
+unset -v CX_GRAPHICS_BACKEND DXMT_CONFIG ROSETTA_ADVERTISE_AVX D3DM_ENABLE_METALFX
 
 echo "== plugin libraries saved for another tool =="
 export NOTPROTON_PLUGIN_LIBS=/stale.dylib NOTPROTON_PLUGIN_PATCHES=X:a.dll:90=cc NOTPROTON_PLUGIN_DLLS="X	a.exe	/a.dll"

@@ -1,0 +1,35 @@
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -39,6 +39,12 @@
+ static PFN_vkGetInstanceProcAddr p_vkGetInstanceProcAddr;
+ static PFN_vkCreateInstance p_vkCreateInstance;
+ static PFN_vkEnumerateInstanceExtensionProperties p_vkEnumerateInstanceExtensionProperties;
++
++#ifdef __APPLE__
++static const BOOL is_moltenvk = TRUE;
++#else
++static const BOOL is_moltenvk = FALSE;
++#endif
+ 
+ static void *vulkan_handle;
+ static struct vulkan_funcs vulkan_funcs;
+@@ -1275,7 +1281,9 @@
+         }
+     }
+ 
+-    if (physical_device->external_memory_align && !external_info)
++    /* NotProton: MoltenVK refuses to create a resource with a host allocation handle type, and
++     * binds imported host memory without it. */
++    if (physical_device->external_memory_align && !external_info && !is_moltenvk)
+     {
+         host_external_info.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO;
+         host_external_info.pNext = create_info->pNext;
+@@ -1387,7 +1395,7 @@
+         }
+     }
+ 
+-    if (physical_device->external_memory_align && !external_info)
++    if (physical_device->external_memory_align && !external_info && !is_moltenvk)
+     {
+         host_external_info.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
+         host_external_info.pNext = create_info->pNext;

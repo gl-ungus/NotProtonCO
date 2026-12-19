@@ -32,6 +32,9 @@ struct RunnerBuild: Sendable, Equatable, Identifiable {
 
     var rebuilds: [RunnerRebuild] = []
 
+    // Built from CodeWeavers' published source rather than copied out of CrossOver.
+    var isOpenSource = false
+
     var id: String { flavor.map { "\(bundleVersion)-\($0)" } ?? bundleVersion }
 
     func matching(loaderSHA256 hash: String) -> RunnerBuild? {
@@ -46,7 +49,7 @@ struct RunnerBuild: Sendable, Equatable, Identifiable {
 
     var flavorName: String { flavor == "fex" ? "ARM64" : flavor?.uppercased() ?? "Rosetta" }
 
-    var displayVersion: String { "\(releaseVersion) \(flavorName)" }
+    var displayVersion: String { "\(releaseVersion) \(isOpenSource ? "Open Source" : flavorName)" }
 }
 
 // The version of CrossOver offered in China has different hashes but is identical in the ways that matter
@@ -92,7 +95,7 @@ enum SupportedRunners {
 
     // First entry is what windows-only games get when Steam has no mapping.
     static let toolPreference = [
-        legacyToolName, "notproton-fex", "notproton-fex-rosetta", "notproton-preview",
+        WineCX.toolName, legacyToolName, "notproton-fex", "notproton-fex-rosetta", "notproton-preview",
         "notproton-fex-41069", "notproton-fex-rosetta-41069", "notproton-preview-41069",
         "notproton-fex-41073", "notproton-fex-rosetta-41073", "notproton-preview-41073",
         "notproton-fex-41303", "notproton-fex-rosetta-41303", "notproton-preview-41303",
@@ -118,7 +121,9 @@ enum SupportedRunners {
         case .build(let id): id
         case .nobody: nil
         }
-        let served = all.filter { installed.contains($0.id) }.flatMap { build in
+        // A WineCX build carries its own hashes, so it comes from the caller and not the list.
+        let known = all + builds.filter(\.isOpenSource)
+        let served = known.filter { installed.contains($0.id) }.flatMap { build in
             build.tools.enumerated().map { index, tool in
                 let name = build.id == holder && index == 0 ? legacyToolName : tool.name
                 return InstalledTool(
@@ -358,7 +363,7 @@ enum SupportedRunners {
     }
 
     static func build(id: String) -> RunnerBuild? {
-        all.first { $0.id == id }
+        id == WineCX.id ? WineCX.unbuilt : all.first { $0.id == id }
     }
 
     static func displayVersion(forID id: String) -> String {

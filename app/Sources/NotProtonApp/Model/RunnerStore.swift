@@ -67,7 +67,8 @@ enum RunnerStore {
     static func damagedClones(in runners: URL = SupportPaths.runners) -> [String] {
         clonedBuilds(in: runners).filter {
             SupportedRunners.build(id: $0) != nil
-                && !RunnerInstaller.hasClone(forBuild: $0, runners: runners)
+                && (!RunnerInstaller.hasClone(forBuild: $0, runners: runners)
+                    || build(cloned: $0, runners: runners) == nil)
         }
     }
 
@@ -98,6 +99,9 @@ enum RunnerStore {
 
     private static func build(cloned id: String, runners: URL) -> RunnerBuild? {
         guard let build = SupportedRunners.build(id: id) else { return nil }
+        if build.isOpenSource {
+            return WineCX.build(inRoot: SupportPaths.clonedRoot(forBuild: id, runners: runners))
+        }
         guard !build.rebuilds.isEmpty else { return build }
         let root = SupportPaths.clonedRoot(forBuild: id, runners: runners)
         let loader = Clean.copy(of: CrossOverSource.unixLoader(inRoot: root))

@@ -26,6 +26,11 @@ struct CrossOverInstall: Sendable, Identifiable {
         if case .supported = support { return true }
         return false
     }
+
+    var isOpenSource: Bool {
+        if case .supported(let build) = support { return build.isOpenSource }
+        return false
+    }
 }
 
 enum CrossOverSource {
@@ -67,7 +72,8 @@ enum CrossOverSource {
     }
 
     static func scanFinds(_ entry: URL) -> Bool {
-        entry.pathExtension == "app" && entry.deletingPathExtension().lastPathComponent.hasPrefix("CrossOver")
+        let name = entry.deletingPathExtension().lastPathComponent
+        return entry.pathExtension == "app" && (name.hasPrefix("CrossOver") || name.hasPrefix(WineCX.appName))
     }
 
     static func same(_ a: URL, _ b: URL) -> Bool {
@@ -110,6 +116,7 @@ enum CrossOverSource {
     static func preferred(_ a: CrossOverInstall, _ b: CrossOverInstall) -> Bool {
         if a.isManual != b.isManual { return a.isManual }
         if a.isUsable != b.isUsable { return a.isUsable }
+        if a.isOpenSource != b.isOpenSource { return a.isOpenSource }
         if a.isPreview != b.isPreview { return a.isPreview }
         if a.name != b.name { return a.name < b.name }
         return a.id < b.id
@@ -125,7 +132,9 @@ enum CrossOverSource {
             )
         }
 
-        guard let build = SupportedRunners.build(loaderSHA256: hash) else {
+        guard let build = SupportedRunners.build(loaderSHA256: hash)
+            ?? WineCX.build(inRoot: SupportPaths.crossOverRoot(inBundle: bundle))
+        else {
             return CrossOverInstall(
                 bundle: bundle, releaseVersion: version,
                 support: .unsupportedBuild(version), isManual: isManual

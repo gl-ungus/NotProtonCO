@@ -19,7 +19,10 @@ enum RunnerInstaller {
             )
         }
 
-        try copyRunner(build, from: install, replacingExisting: replacingExisting, runners: runners)
+        // Rebuilding WineCX keeps its id, so an older copy has to make way for the new one.
+        let outdated = build.isOpenSource
+            && WineCX.build(inRoot: SupportPaths.clonedRoot(forBuild: build.id, runners: runners)) != build
+        try copyRunner(build, from: install, replacingExisting: replacingExisting || outdated, runners: runners)
         placeIconMask(from: install.bundle, runners: runners)
         return build
     }

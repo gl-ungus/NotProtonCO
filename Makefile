@@ -176,6 +176,14 @@ bundlecheck: $(OUT_DIR)/appinfo
 mincheck:
 	@sh dylib/tests/mincheck.sh "$(APP_BUNDLE)" "$(MIN_VER)" "$(GLASS_SDK)"
 
+# CrossOver's Wine from CodeWeavers' source, for use without a copy of CrossOver.
+.PHONY: winecx winecx-install
+winecx:
+	winecx/build.sh
+
+winecx-install:
+	winecx/build.sh --install
+
 .PHONY: l10ncheck
 l10ncheck:
 	@bin=$$(swift build --package-path app -c release --show-bin-path); \

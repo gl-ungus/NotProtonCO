@@ -23,6 +23,19 @@ The app bundle embeds Sparkle, which checks for and installs updates. Sparkle is
 MIT licensed, see
 https://github.com/sparkle-project/Sparkle/blob/2.10.0/LICENSE
 
+The patches in /winecx/ are modifications of Wine and are licensed under
+LGPL-2.1-or-later, like Wine. "make winecx" downloads these and builds an app out
+of them on your own machine. None of them are part of this repository or of
+NotProton's releases:
+
+  CrossOver's Wine source            LGPL-2.1-or-later, from CodeWeavers
+  Wine Gecko                         MPL-2.0, from WineHQ's macOS package
+  Wine Mono                          various, see its own COPYING file
+  DXMT                               see https://github.com/3Shain/dxmt
+  DXVK                               zlib, see https://github.com/doitsujin/dxvk
+  MoltenVK                           Apache-2.0
+  GStreamer, GnuTLS, SDL, FreeType   their own licenses, from WineHQ's macOS package
+
 /fonts/ contains the font sources from Valve's Proton repo. Fonts are licensed
 under their original licenses, see the LICENSE file in each folder. The build
 files from Proton are covered by LICENSE.fonts.

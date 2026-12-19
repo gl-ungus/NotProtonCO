@@ -48,6 +48,12 @@ enum CrossOverLicense {
         searchDirs: [URL],
         openssl: String
     ) -> Status {
+        if WineCX.build(inRoot: crossOverRoot) != nil {
+            // Never shown, only a refusal is.
+            let note = "open source build, nothing to license"
+            return Status(licensed: true, detail: note, diagnostic: note)
+        }
+
         let keyFile = crossOverRoot.appending(
             path: "share/crossover/data/tie.pub"
         ).path(percentEncoded: false)

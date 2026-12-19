@@ -859,6 +859,8 @@ enum NtdllPatcher {
     static func stage(
         build: RunnerBuild, runnerRoot: URL, bridge: URL = SupportPaths.bridge
     ) throws -> [WineArch] {
+        if build.isOpenSource { return try stageBuilt(build, runnerRoot: runnerRoot, bridge: bridge) }
+
         var written: [WineArch] = []
 
         for patch in patches(for: build) {
@@ -873,6 +875,22 @@ enum NtdllPatcher {
 
         prune(keeping: patches(for: build).map(\.arch), build: build.id, in: bridge)
 
+        return written
+    }
+
+    // The hook is already compiled into these, so the launch script only needs the copy it
+    // compares the runner against.
+    private static func stageBuilt(_ build: RunnerBuild, runnerRoot: URL, bridge: URL) throws -> [WineArch] {
+        try CrossOverSource.verifyPatchInputs(root: runnerRoot, build: build)
+        var written: [WineArch] = []
+        for (arch, expected) in build.patchedNtdll {
+            let destination = stagedCopy(of: arch, build: build.id, in: bridge)
+            if Digest.sha256IfPresent(destination) == expected { continue }
+            let source = cleanSource(inRoot: runnerRoot, arch: arch)
+            try atomicReplace(destination, with: Data(contentsOf: source), step: step)
+            written.append(arch)
+        }
+        prune(keeping: Array(build.patchedNtdll.keys), build: build.id, in: bridge)
         return written
     }
 
